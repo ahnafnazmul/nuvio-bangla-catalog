@@ -1,72 +1,320 @@
 import express from "express";
 
 const app = express();
-const PORT = process.env.PORT || 3000;
-const TMDB_API_KEY = process.env.TMDB_API_KEY || "";
+const PORT = process.env.PORT || 10000;
+const TMDB_API_KEY = (process.env.TMDB_API_KEY || "").trim();
 
-// চাইলে এখানে নিজের পছন্দমতো কিউরেটেড TMDB/IMDb আইডি রাখতে পারেন (বিশেষত Dubbed বা BD/IN স্পেশাল রো-এর জন্য)
-const CURATED_HINDI_DUBBED_MOVIES = [
-  // উদাহরণ: { id: "tt...", name: "Movie Title", year: "2024", poster: "https://..." }
-];
+const TODAY = new Date().toISOString().slice(0, 10);
+const NEW_RELEASE_CUTOFF = "2025-01-01"; // সাম্প্রতিক নতুন রিলিজের শুরুর তারিখ
 
+// Adult / 18+ জনরা IDs (TMDB-তে 18+ বা সন্দেহজনক কন্টেন্ট এড়াতে)
+const BLOCKED_GENRE_IDS = new Set([10749]); // প্রয়োজনে এখান থেকে জনরা ID যোগ/বাদ দিতে পারেন
+
+// আপনার চাওয়া ক্রম অনুযায়ী সব ক্যাটালগ রো
 const CATALOGS = [
+  // 1) New Release - Movies (বাংলা, ভারতীয় বাংলা, হিন্দি, হলিউড)
   {
-    id: "bn-all-movies",
+    id: "new-rel-movie-bn",
     type: "movie",
-    name: "Bengali Content (Movies)",
-    query: { with_original_language: "bn", sort_by: "popularity.desc", "vote_count.gte": "5" }
+    name: "New Release: Bangla Movies",
+    query: {
+      with_original_language: "bn",
+      sort_by: "primary_release_date.desc",
+      "primary_release_date.gte": NEW_RELEASE_CUTOFF,
+      "primary_release_date.lte": TODAY,
+      "vote_count.gte": "1"
+    }
   },
   {
-    id: "bn-bd-movies",
+    id: "new-rel-movie-bn-in",
     type: "movie",
-    name: "Bengali Bangladeshi (Movies)",
-    query: { with_original_language: "bn", with_origin_country: "BD", sort_by: "primary_release_date.desc" }
+    name: "New Release: Indian Bangla Movies",
+    query: {
+      with_original_language: "bn",
+      with_origin_country: "IN",
+      sort_by: "primary_release_date.desc",
+      "primary_release_date.gte": NEW_RELEASE_CUTOFF,
+      "primary_release_date.lte": TODAY,
+      "vote_count.gte": "2"
+    }
   },
   {
-    id: "bn-in-movies",
+    id: "new-rel-movie-hi",
     type: "movie",
-    name: "Bengali Indian (Movies)",
-    query: { with_original_language: "bn", with_origin_country: "IN", sort_by: "popularity.desc", "vote_count.gte": "10" }
+    name: "New Release: Hindi Movies",
+    query: {
+      with_original_language: "hi",
+      sort_by: "primary_release_date.desc",
+      "primary_release_date.gte": NEW_RELEASE_CUTOFF,
+      "primary_release_date.lte": TODAY,
+      "vote_count.gte": "3"
+    }
   },
   {
-    id: "hi-movies",
+    id: "new-rel-movie-hollywood",
     type: "movie",
-    name: "Hindi Content (Movies)",
-    query: { with_original_language: "hi", sort_by: "popularity.desc", "vote_count.gte": "20" }
+    name: "New Release: Hollywood Movies",
+    query: {
+      with_original_language: "en",
+      with_origin_country: "US",
+      sort_by: "primary_release_date.desc",
+      "primary_release_date.gte": NEW_RELEASE_CUTOFF,
+      "primary_release_date.lte": TODAY,
+      "vote_count.gte": "10"
+    }
   },
+
+  // 2) New Release - Series (বাংলা, ভারতীয় বাংলা, হিন্দি, হলিউড)
   {
-    id: "hi-dubbed-movies",
-    type: "movie",
-    name: "Hindi Dubbed (Curated)",
-    curated: true
-  },
-  {
-    id: "bn-all-series",
+    id: "new-rel-series-bn",
     type: "series",
-    name: "Bengali Content (Series)",
-    query: { with_original_language: "bn", sort_by: "popularity.desc" }
+    name: "New Release: Bangla Series",
+    query: {
+      with_original_language: "bn",
+      sort_by: "first_air_date.desc",
+      "first_air_date.gte": NEW_RELEASE_CUTOFF,
+      "first_air_date.lte": TODAY,
+      "vote_count.gte": "1"
+    }
   },
   {
-    id: "bn-bd-series",
+    id: "new-rel-series-bn-in",
     type: "series",
-    name: "Bengali Bangladeshi (Series)",
-    query: { with_original_language: "bn", with_origin_country: "BD", sort_by: "first_air_date.desc" }
+    name: "New Release: Indian Bangla Series",
+    query: {
+      with_original_language: "bn",
+      with_origin_country: "IN",
+      sort_by: "first_air_date.desc",
+      "first_air_date.gte": NEW_RELEASE_CUTOFF,
+      "first_air_date.lte": TODAY,
+      "vote_count.gte": "1"
+    }
   },
   {
-    id: "bn-in-series",
+    id: "new-rel-series-hi",
     type: "series",
-    name: "Bengali Indian (Series)",
-    query: { with_original_language: "bn", with_origin_country: "IN", sort_by: "popularity.desc" }
+    name: "New Release: Hindi Series",
+    query: {
+      with_original_language: "hi",
+      sort_by: "first_air_date.desc",
+      "first_air_date.gte": NEW_RELEASE_CUTOFF,
+      "first_air_date.lte": TODAY,
+      "vote_count.gte": "2"
+    }
   },
   {
-    id: "hi-series",
+    id: "new-rel-series-hollywood",
     type: "series",
-    name: "Hindi Content (Series)",
-    query: { with_original_language: "hi", sort_by: "popularity.desc", "vote_count.gte": "15" }
+    name: "New Release: Hollywood Series",
+    query: {
+      with_original_language: "en",
+      with_origin_country: "US",
+      sort_by: "first_air_date.desc",
+      "first_air_date.gte": NEW_RELEASE_CUTOFF,
+      "first_air_date.lte": TODAY,
+      "vote_count.gte": "8"
+    }
+  },
+
+  // 3) বাংলাদেশি কনটেন্ট (Movie & Series) এবং ভারতীয় বাংলা + হিন্দি কনটেন্ট (Movie & Series)
+  {
+    id: "bd-movies",
+    type: "movie",
+    name: "Bangladeshi Content (Movies)",
+    query: {
+      with_original_language: "bn",
+      with_origin_country: "BD",
+      sort_by: "popularity.desc",
+      "primary_release_date.lte": TODAY,
+      "vote_count.gte": "1"
+    }
+  },
+  {
+    id: "bd-series",
+    type: "series",
+    name: "Bangladeshi Content (Series)",
+    query: {
+      with_original_language: "bn",
+      with_origin_country: "BD",
+      sort_by: "popularity.desc",
+      "first_air_date.lte": TODAY
+    }
+  },
+  {
+    id: "in-bn-hi-movies",
+    type: "movie",
+    name: "Indian Bangla & Hindi (Movies)",
+    query: {
+      with_original_language: "bn|hi",
+      with_origin_country: "IN",
+      sort_by: "popularity.desc",
+      "primary_release_date.lte": TODAY,
+      "vote_count.gte": "5"
+    }
+  },
+  {
+    id: "in-bn-hi-series",
+    type: "series",
+    name: "Indian Bangla & Hindi (Series)",
+    query: {
+      with_original_language: "bn|hi",
+      with_origin_country: "IN",
+      sort_by: "popularity.desc",
+      "first_air_date.lte": TODAY,
+      "vote_count.gte": "2"
+    }
+  },
+
+  // 4) Highest Rated (বাংলা, ভারতীয় বাংলা, হিন্দি, হলিউড)
+  {
+    id: "top-rated-bn",
+    type: "movie",
+    name: "Highest Rated: Bangla",
+    query: {
+      with_original_language: "bn",
+      sort_by: "vote_average.desc",
+      "primary_release_date.lte": TODAY,
+      "vote_count.gte": "15"
+    }
+  },
+  {
+    id: "top-rated-bn-in",
+    type: "movie",
+    name: "Highest Rated: Indian Bangla",
+    query: {
+      with_original_language: "bn",
+      with_origin_country: "IN",
+      sort_by: "vote_average.desc",
+      "primary_release_date.lte": TODAY,
+      "vote_count.gte": "15"
+    }
+  },
+  {
+    id: "top-rated-hi",
+    type: "movie",
+    name: "Highest Rated: Hindi",
+    query: {
+      with_original_language: "hi",
+      sort_by: "vote_average.desc",
+      "primary_release_date.lte": TODAY,
+      "vote_count.gte": "50"
+    }
+  },
+  {
+    id: "top-rated-hollywood",
+    type: "movie",
+    name: "Highest Rated: Hollywood",
+    query: {
+      with_original_language: "en",
+      with_origin_country: "US",
+      sort_by: "vote_average.desc",
+      "primary_release_date.lte": TODAY,
+      "vote_count.gte": "300"
+    }
+  },
+
+  // 5) Popular Now (বাংলা, ভারতীয় বাংলা, হিন্দি, হলিউড)
+  {
+    id: "popular-now-bn",
+    type: "movie",
+    name: "Popular Now: Bangla",
+    query: {
+      with_original_language: "bn",
+      sort_by: "popularity.desc",
+      "primary_release_date.lte": TODAY,
+      "vote_count.gte": "3"
+    }
+  },
+  {
+    id: "popular-now-bn-in",
+    type: "movie",
+    name: "Popular Now: Indian Bangla",
+    query: {
+      with_original_language: "bn",
+      with_origin_country: "IN",
+      sort_by: "popularity.desc",
+      "primary_release_date.lte": TODAY,
+      "vote_count.gte": "5"
+    }
+  },
+  {
+    id: "popular-now-hi",
+    type: "movie",
+    name: "Popular Now: Hindi",
+    query: {
+      with_original_language: "hi",
+      sort_by: "popularity.desc",
+      "primary_release_date.lte": TODAY,
+      "vote_count.gte": "10"
+    }
+  },
+  {
+    id: "popular-now-hollywood",
+    type: "movie",
+    name: "Popular Now: Hollywood",
+    query: {
+      with_original_language: "en",
+      with_origin_country: "US",
+      sort_by: "popularity.desc",
+      "primary_release_date.lte": TODAY,
+      "vote_count.gte": "25"
+    }
+  },
+
+  // 6) Trending Now (সাম্প্রতিক সময়ে সক্রিয়/জনপ্রিয় — বাংলা, ভারতীয় বাংলা, হিন্দি, হলিউড)
+  {
+    id: "trending-now-bn",
+    type: "movie",
+    name: "Trending Now: Bangla",
+    query: {
+      with_original_language: "bn",
+      sort_by: "popularity.desc",
+      "primary_release_date.gte": "2024-01-01",
+      "primary_release_date.lte": TODAY,
+      "vote_count.gte": "2"
+    }
+  },
+  {
+    id: "trending-now-bn-in",
+    type: "movie",
+    name: "Trending Now: Indian Bangla",
+    query: {
+      with_original_language: "bn",
+      with_origin_country: "IN",
+      sort_by: "popularity.desc",
+      "primary_release_date.gte": "2024-01-01",
+      "primary_release_date.lte": TODAY,
+      "vote_count.gte": "3"
+    }
+  },
+  {
+    id: "trending-now-hi",
+    type: "movie",
+    name: "Trending Now: Hindi",
+    query: {
+      with_original_language: "hi",
+      sort_by: "popularity.desc",
+      "primary_release_date.gte": "2024-01-01",
+      "primary_release_date.lte": TODAY,
+      "vote_count.gte": "8"
+    }
+  },
+  {
+    id: "trending-now-hollywood",
+    type: "movie",
+    name: "Trending Now: Hollywood",
+    query: {
+      with_original_language: "en",
+      with_origin_country: "US",
+      sort_by: "popularity.desc",
+      "primary_release_date.gte": "2024-01-01",
+      "primary_release_date.lte": TODAY,
+      "vote_count.gte": "20"
+    }
   }
 ];
 
-// সহজ In-Memory Cache (৬ ঘণ্টা TTL)
+// In-Memory Cache (৬ ঘণ্টা TTL)
 const cache = new Map();
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 
@@ -90,14 +338,6 @@ app.use((_req, res, next) => {
   next();
 });
 
-function encodeConfig(obj) {
-  return Buffer.from(JSON.stringify(obj), "utf8")
-    .toString("base64")
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "");
-}
-
 function decodeConfig(raw) {
   try {
     const normalized = decodeURIComponent(raw).replace(/-/g, "+").replace(/_/g, "/");
@@ -106,7 +346,7 @@ function decodeConfig(raw) {
       return parsed.selected;
     }
   } catch {
-    // fallback to all catalogs
+    // fallback
   }
   return CATALOGS.map((c) => c.id);
 }
@@ -116,10 +356,10 @@ function createManifest(selectedIds) {
   const types = [...new Set(active.map((c) => c.type))];
 
   return {
-    id: "bd.barishal.nuvio.custom.regional.catalog",
-    version: "1.0.0",
-    name: "Custom Bangla & Hindi Catalogs",
-    description: "Custom rows for Bengali, Bangladeshi, Indian Bengali, Hindi, and Hindi Dubbed content",
+    id: "bd.barishal.nuvio.regional.family.catalog",
+    version: "1.1.0",
+    name: "Bangla, Hindi & Hollywood Catalogs",
+    description: "New releases, BD/IN rows, Top Rated, Popular & Trending rows (18+ filtered)",
     resources: ["catalog"],
     types: types.length ? types : ["movie", "series"],
     catalogs: active.map((c) => ({
@@ -131,10 +371,21 @@ function createManifest(selectedIds) {
   };
 }
 
+function isSafeFamilyItem(item) {
+  if (!item || item.adult === true) return false;
+  const genreIds = Array.isArray(item.genre_ids) ? item.genre_ids : [];
+  if (genreIds.some((g) => BLOCKED_GENRE_IDS.has(g))) return false;
+
+  const dateStr = item.release_date || item.first_air_date || "";
+  if (dateStr && dateStr > TODAY) return false; // ভবিষ্যতের রিলিজ বাদ
+
+  return true;
+}
+
 app.get(["/configure", "/:config/configure"], (_req, res) => {
-  const inputs = CATALOGS.map(
+  const checkboxes = CATALOGS.map(
     (c, idx) => `
-      <label style="display:flex;align-items:center;gap:8px;margin:8px 0;cursor:pointer;">
+      <label style="display:flex;align-items:center;gap:8px;margin:7px 0;cursor:pointer;">
         <input type="checkbox" name="cat" value="${c.id}" checked />
         <span><strong>${idx + 1}.</strong> ${c.name} <code>(${c.type})</code></span>
       </label>`
@@ -145,21 +396,21 @@ app.get(["/configure", "/:config/configure"], (_req, res) => {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Nuvio Custom Catalog Builder</title>
+  <title>Nuvio Catalog Configure</title>
   <style>
-    body { font-family: system-ui, sans-serif; max-width: 640px; margin: 32px auto; padding: 0 16px; line-height: 1.5; }
-    button { padding: 10px 16px; font-size: 15px; cursor: pointer; margin-top: 12px; }
-    .box { margin-top: 20px; padding: 14px; background: #f4f4f6; border-radius: 8px; word-break: break-all; }
+    body { font-family: system-ui, sans-serif; max-width: 680px; margin: 28px auto; padding: 0 16px; line-height: 1.45; }
+    button { padding: 10px 18px; font-size: 15px; cursor: pointer; margin-top: 14px; }
+    .box { margin-top: 18px; padding: 14px; background: #f4f4f6; border-radius: 8px; word-break: break-all; }
   </style>
 </head>
 <body>
-  <h2>Nuvio Custom Catalog Row Builder</h2>
-  <p>আপনার পছন্দের রো-গুলো সিলেক্ট করে <code>manifest.json</code> লিংক তৈরি করুন (ক্রম অনুযায়ী সাজাতে চাইলে নিচের লিস্ট/কোড কাস্টমাইজ করুন):</p>
-  <form id="builderForm">
-    ${inputs}
+  <h2>Nuvio Custom Catalog Builder</h2>
+  <p>যে রো-গুলো চান সেগুলো রেখে বাকিগুলোর টিক তুলে দিন, তারপর লিংক জেনারেট করুন:</p>
+  <form id="cfgForm">
+    ${checkboxes}
     <button type="submit">Generate HTTPS Manifest Link</button>
   </form>
-  <div id="result" class="box" style="display:none;"></div>
+  <div id="out" class="box" style="display:none;"></div>
   <script>
     function toBase64Url(str) {
       const bytes = new TextEncoder().encode(str);
@@ -167,14 +418,14 @@ app.get(["/configure", "/:config/configure"], (_req, res) => {
       for (const b of bytes) bin += String.fromCharCode(b);
       return btoa(bin).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/, "");
     }
-    document.getElementById("builderForm").addEventListener("submit", (e) => {
+    document.getElementById("cfgForm").addEventListener("submit", (e) => {
       e.preventDefault();
       const selected = [...document.querySelectorAll('input[name="cat"]:checked')].map((el) => el.value);
       const token = toBase64Url(JSON.stringify({ selected: selected.length ? selected : [${CATALOGS.map((c) => `"${c.id}"`).join(",")}] }));
       const url = \`\${location.origin}/\${token}/manifest.json\`;
-      const box = document.getElementById("result");
-      box.style.display = "block";
-      box.innerHTML = \`<strong>Manifest URL:</strong><br><a href="\${url}" target="_blank">\${url}</a>\`;
+      const out = document.getElementById("out");
+      out.style.display = "block";
+      out.innerHTML = \`<strong>Manifest URL:</strong><br><a href="\${url}" target="_blank">\${url}</a>\`;
     });
   </script>
 </body>
@@ -186,26 +437,29 @@ app.get("/manifest.json", (_req, res) => {
 });
 
 app.get("/:config/manifest.json", (req, res) => {
-  const selected = decodeConfig(req.params.config);
-  res.json(createManifest(selected));
+  res.json(createManifest(decodeConfig(req.params.config)));
 });
 
-async function resolveExternalId(tmdbId, mediaType) {
-  if (!TMDB_API_KEY) return `tmdb:${tmdbId}`;
-  const cacheKey = `ext:${mediaType}:${tmdbId}`;
-  const cached = getCached(cacheKey);
-  if (cached) return cached;
+async function resolveImdbId(tmdbId, mediaType) {
+  if (!TMDB_API_KEY) return null;
+  const key = `imdb:${mediaType}:${tmdbId}`;
+  const cached = getCached(key);
+  if (cached !== null) return cached || null;
 
   try {
     const kind = mediaType === "series" ? "tv" : "movie";
-    const res = await fetch(`https://api.themoviedb.org/3/${kind}/${tmdbId}/external_ids?api_key=${TMDB_API_KEY}`);
-    if (!res.ok) return `tmdb:${tmdbId}`;
-    const data = await res.json();
-    const resolved = data.imdb_id ? data.imdb_id : `tmdb:${tmdbId}`;
-    setCached(cacheKey, resolved);
-    return resolved;
+    const r = await fetch(`https://api.themoviedb.org/3/${kind}/${tmdbId}/external_ids?api_key=${TMDB_API_KEY}`);
+    if (!r.ok) {
+      setCached(key, "");
+      return null;
+    }
+    const data = await r.json();
+    const imdbId = typeof data.imdb_id === "string" && data.imdb_id.startsWith("tt") ? data.imdb_id : "";
+    setCached(key, imdbId);
+    return imdbId || null;
   } catch {
-    return `tmdb:${tmdbId}`;
+    setCached(key, "");
+    return null;
   }
 }
 
@@ -214,25 +468,11 @@ app.get("/:config/catalog/:type/:id.json", async (req, res) => {
   const catalog = CATALOGS.find((c) => c.id === id && c.type === type);
   if (!catalog) return res.json({ metas: [] });
 
-  const skip = Math.max(0, Number(req.query.skip || 0));
-
-  if (catalog.curated) {
-    const slice = CURATED_HINDI_DUBBED_MOVIES.slice(skip, skip + 20);
-    return res.json({
-      metas: slice.map((m) => ({
-        id: m.id,
-        type: "movie",
-        name: m.name,
-        poster: m.poster,
-        releaseInfo: m.year
-      }))
-    });
-  }
-
   if (!TMDB_API_KEY) {
-    return res.status(500).json({ metas: [], error: "TMDB_API_KEY missing" });
+    return res.status(500).json({ metas: [], error: "TMDB_API_KEY is not set" });
   }
 
+  const skip = Math.max(0, Number(req.query.skip || 0));
   const page = Math.floor(skip / 20) + 1;
   const cacheKey = `cat:${type}:${id}:p${page}`;
   const cachedMetas = getCached(cacheKey);
@@ -250,18 +490,22 @@ app.get("/:config/catalog/:type/:id.json", async (req, res) => {
   if (!apiRes.ok) return res.json({ metas: [] });
 
   const data = await apiRes.json();
-  const rawItems = Array.isArray(data.results) ? data.results.slice(0, 20) : [];
+  const safeItems = (Array.isArray(data.results) ? data.results : [])
+    .filter(isSafeFamilyItem)
+    .slice(0, 20);
 
-  const metas = await Promise.all(
-    rawItems.map(async (item) => {
+  const resolved = await Promise.all(
+    safeItems.map(async (item) => {
+      const imdbId = await resolveImdbId(item.id, type);
+      if (!imdbId) return null; // IMDb ID না থাকলে মেটাডাটা/স্ট্রিম মিস হওয়ার ঝুঁকি কমাতে বাদ দেওয়া হয়েছে
+
       const title = item.title || item.name || "Untitled";
-      const dateField = item.release_date || item.first_air_date || "";
-      const year = dateField ? dateField.slice(0, 4) : undefined;
+      const dateStr = item.release_date || item.first_air_date || "";
+      const year = dateStr ? dateStr.slice(0, 4) : undefined;
       const poster = item.poster_path ? `https://image.tmdb.org/t/p/w500${item.poster_path}` : undefined;
-      const resolvedId = await resolveExternalId(item.id, type);
 
       return {
-        id: resolvedId,
+        id: imdbId,
         type,
         name: title,
         poster,
@@ -271,10 +515,11 @@ app.get("/:config/catalog/:type/:id.json", async (req, res) => {
     })
   );
 
+  const metas = resolved.filter(Boolean);
   setCached(cacheKey, metas);
   res.json({ metas });
 });
 
 app.listen(PORT, () => {
-  console.log(`Catalog addon running on http://localhost:${PORT}/configure`);
+  console.log(`Catalog addon running on port ${PORT}`);
 });
